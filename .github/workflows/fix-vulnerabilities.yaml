@@ -1,0 +1,46 @@
+name: Fix Vulnerabilities
+
+on:
+  schedule:
+    - cron: '0 5 * * *' # Daily, 05:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: fix-vulnerabilities
+  cancel-in-progress: false
+
+jobs:
+  fix-vulnerabilities:
+    # The branch push and the pull request both target this repository, so
+    # this must never run on a fork.
+    if: github.repository == 'pnpm/setup'
+    name: 'Fix vulnerabilities'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # This repository's own action, on the pnpm it ships. `install: false`
+      # because pnpm/update installs after it has fixed what it can.
+      - uses: ./
+        with:
+          version: '^12.0.0'
+          install: false
+
+      # The security-only pass of pnpm/update: it only changes what
+      # `pnpm audit` reports, and opens a pull request (on its own branch,
+      # apart from the weekly dependency update) when there is something to
+      # fix. Pinned to a commit on main rather than v0, to try unreleased
+      # changes of the action here first. Go back to the tag once it moves.
+      - uses: pnpm/update@e62104cadf92a00480565125a5053cfdb83ba1f9 # main
+        with:
+          update-deps: audit
+          # `dist/index.js` is committed and bundles every runtime
+          # dependency, so it has to be rebuilt in the same commit as the fix.
+          post-update: pnpm run build
+          verify: |
+            pnpm exec tsc --noEmit
+            pnpm test
