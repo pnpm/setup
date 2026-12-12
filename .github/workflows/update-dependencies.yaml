@@ -31,7 +31,9 @@ jobs:
           version: '^12.0.0'
           install: false
 
-      - uses: pnpm/update@v0
+      # Pinned to a commit on main rather than v0, to try unreleased changes
+      # of the action here first. Go back to the tag once it moves.
+      - uses: pnpm/update@e62104cadf92a00480565125a5053cfdb83ba1f9 # main
         with:
           # `dist/index.js` is committed, and pr-check rebuilds it and fails on
           # any difference. Every runtime dependency is inlined into that
