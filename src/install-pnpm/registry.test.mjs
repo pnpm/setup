@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 
 import { DEFAULT_REGISTRY, resolveRegistry } from './registry.ts'
@@ -49,4 +52,32 @@ test('rejects a query or fragment without echoing it', () => {
 
 test('accepts plain http registries', () => {
   assert.equal(resolveRegistry('http://mirror.internal/npm'), 'http://mirror.internal/npm/')
+})
+
+test('uses the nearest workspace registry within the checkout unless overridden', testContext => {
+  const parent = mkdtempSync(path.join(os.tmpdir(), 'setup-registry-'))
+  const root = path.join(parent, 'checkout')
+  const previous = process.env.GITHUB_WORKSPACE
+  testContext.after(() => {
+    rmSync(parent, { recursive: true, force: true })
+    if (previous === undefined) delete process.env.GITHUB_WORKSPACE
+    else process.env.GITHUB_WORKSPACE = previous
+  })
+  process.env.GITHUB_WORKSPACE = root
+  mkdirSync(path.join(root, 'apps/app'), { recursive: true })
+  writeFileSync(path.join(parent, 'pnpm-workspace.yaml'), 'registry: https://outside.example.com/')
+  assert.equal(resolveRegistry('', 'apps/app'), DEFAULT_REGISTRY)
+
+  writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'registry: "https://mirror.example.com/npm" # mirror')
+  assert.equal(resolveRegistry('', '.'), 'https://mirror.example.com/npm/')
+  assert.equal(resolveRegistry('', 'apps/app'), 'https://mirror.example.com/npm/')
+
+  const nested = path.join(root, 'apps/pnpm-workspace.yaml')
+  writeFileSync(nested, 'packages: ["*"]')
+  assert.equal(resolveRegistry('', 'apps/app'), DEFAULT_REGISTRY)
+  writeFileSync(nested, 'registry: https://user:password@mirror.example.com/')
+  assert.throws(() => resolveRegistry('', 'apps/app'), /must not contain credentials/)
+  writeFileSync(nested, 'registry: https://mirror.example.com/${TOKEN}')
+  assert.equal(resolveRegistry('', 'apps/app'), DEFAULT_REGISTRY)
+  assert.equal(resolveRegistry('https://override.example.com', 'apps/app'), 'https://override.example.com/')
 })

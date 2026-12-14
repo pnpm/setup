@@ -131,14 +131,15 @@ function isSupportedRuntime (name: string): name is RuntimeName {
 }
 
 export const getInputs = (): Inputs => {
+  const project = resolveProjectPaths()
   const cacheDependencyPath = getInput('cache-dependency-path').trim()
   return {
     version: getInput('version'),
-    registry: resolveRegistry(getInput('registry')),
+    registry: resolveRegistry(getInput('registry'), project.workingDirectory),
     dest: path.resolve(expandTilde(getInput('dest', options))),
     cache: getBooleanInput('cache'),
     saveCache: getBooleanInput('save-cache'),
-    ...resolveProjectPaths(),
+    ...project,
     cacheDependencyPath: cacheDependencyPath ? expandTilde(cacheDependencyPath) : undefined,
     runtime: parseRuntime(),
     nodeVersionFile: parseNodeVersionFileInput(),
