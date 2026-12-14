@@ -2,9 +2,20 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 
-import { DEFAULT_REGISTRY, resolveRegistry } from './registry.ts'
+import { downloadConfig } from './registry.ts'
+
+const DEFAULT_REGISTRY = 'https://registry.npmjs.org/'
+const home = mkdtempSync(path.join(os.tmpdir(), 'setup-config-'))
+process.env.XDG_CONFIG_HOME = home
+process.env.pnpm_config_userconfig = path.join(home, '.npmrc')
+process.env.GITHUB_WORKSPACE = home
+after(() => rmSync(home, { recursive: true, force: true }))
+
+function resolveRegistry (input, cwd) {
+  return downloadConfig(input, cwd).registry
+}
 
 test('defaults to the npm registry', () => {
   assert.equal(resolveRegistry(''), DEFAULT_REGISTRY)
@@ -80,4 +91,14 @@ test('uses the nearest workspace registry within the checkout unless overridden'
   writeFileSync(nested, 'registry: https://mirror.example.com/${TOKEN}')
   assert.equal(resolveRegistry('', 'apps/app'), DEFAULT_REGISTRY)
   assert.equal(resolveRegistry('https://override.example.com', 'apps/app'), 'https://override.example.com/')
+})
+
+test('uses user credentials only for a matching mirror and path', () => {
+  writeFileSync(path.join(home, '.npmrc'), '//mirror.test/team/:_authToken=${SETUP_TEST_TOKEN}\n')
+  process.env.SETUP_TEST_TOKEN = 'fixture-token'
+  const config = downloadConfig('https://mirror.test/team/npm/')
+  assert.equal(config.authPath, '/team/')
+  assert.equal(config.headers.authorization, 'Bearer fixture-token')
+  assert.equal(downloadConfig('https://mirror.test/other/').headers, undefined)
+  assert.equal(downloadConfig('https://other.test/team/').headers, undefined)
 })

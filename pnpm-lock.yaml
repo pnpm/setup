@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  get-pnpm@0.1.1: eabdf772267c98c41996fb4a38cb7fcd608711345df1a7836d1aed8926af3399
+
 importers:
 
   .:
@@ -31,7 +34,7 @@ importers:
         version: 7.8.0
       get-pnpm:
         specifier: ^0.1.1
-        version: 0.1.1
+        version: 0.1.1(patch_hash=eabdf772267c98c41996fb4a38cb7fcd608711345df1a7836d1aed8926af3399)
       semver:
         specifier: ^7.8.6
         version: 7.8.6
@@ -2127,7 +2130,7 @@ snapshots:
 
   flatted@3.6.1: {}
 
-  get-pnpm@0.1.1:
+  get-pnpm@0.1.1(patch_hash=eabdf772267c98c41996fb4a38cb7fcd608711345df1a7836d1aed8926af3399):
     dependencies:
       confbox: 0.3.2
       picomatch: 4.0.7

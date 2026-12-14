@@ -4,8 +4,6 @@ import path from 'node:path'
 
 import { getBooleanInput, getInput, InputOptions } from '@actions/core'
 
-import { resolveRegistry } from '../install-pnpm/registry.js'
-
 export type RuntimeName = 'node' | 'bun' | 'deno'
 
 const SUPPORTED_RUNTIMES: readonly RuntimeName[] = ['node', 'bun', 'deno']
@@ -17,7 +15,7 @@ export interface RuntimeInput {
 
 export interface Inputs {
   readonly version?: string
-  /** Registry pnpm is resolved and downloaded from, ending in a slash. */
+  /** Optional registry override for the pnpm download. */
   readonly registry: string
   readonly dest: string
   readonly cache: boolean
@@ -135,7 +133,7 @@ export const getInputs = (): Inputs => {
   const cacheDependencyPath = getInput('cache-dependency-path').trim()
   return {
     version: getInput('version'),
-    registry: resolveRegistry(getInput('registry'), project.workingDirectory),
+    registry: getInput('registry'),
     dest: path.resolve(expandTilde(getInput('dest', options))),
     cache: getBooleanInput('cache'),
     saveCache: getBooleanInput('save-cache'),

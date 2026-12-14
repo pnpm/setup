@@ -70,9 +70,9 @@ importers: {}
   assert.equal(globalThis.selectedSpec, '12.8.1')
   assert.deepEqual(globalThis.versionArgs, ['--config.pm-on-fail=ignore', '--version'])
   // The executable is kept in the GitHub Actions cache only with `cache: true`.
-  assert.deepEqual(globalThis.installOptions, { cacheExecutable: undefined })
+  assert.deepEqual(globalThis.installOptions, { cacheExecutable: undefined, workingDirectory: undefined })
   await bundled.exports.runSelfInstaller({ ...inputs, cache: true })
-  assert.deepEqual(globalThis.installOptions, { cacheExecutable: true })
+  assert.deepEqual(globalThis.installOptions, { cacheExecutable: true, workingDirectory: undefined })
   writeFileSync(path.join(root, 'pnpm-workspace.yaml'), "packages: ['packages/*', '!packages/excluded']\n")
   for (const name of ['app', 'excluded']) {
     const directory = path.join(root, 'packages', name)

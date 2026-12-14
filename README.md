@@ -346,24 +346,39 @@ from `https://registry.npmjs.org/`. If the file cannot be read or parsed, or
 the registry uses a placeholder such as `${NPM_REGISTRY}`, the action warns
 and uses the same default. It never expands variables in the download URL.
 
-If your workspace registry requires authentication, keep downloading pnpm
-from npm by setting the `registry` input explicitly:
+The `registry` input overrides the workspace for the pnpm download only.
+Set it to `https://registry.npmjs.org/` to download pnpm from npm while
+installing dependencies through a mirror. Registry environment variables
+such as `pnpm_config_registry` apply to subsequent pnpm commands.
+
+### Authenticated mirrors
+
+Before setup, put a credential scoped to the mirror in the runner's user
+`.npmrc` or the file named by `NPM_CONFIG_USERCONFIG`. For the mirror above,
+the file would contain this line:
+
+```ini
+//artifactory.example.com/api/npm/npm-remote/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+Pass the token to the setup step as a secret:
 
 ```yaml
 - uses: actions/checkout@v7
 - uses: pnpm/setup@v3
-  with:
-    registry: https://registry.npmjs.org/
+  env:
+    NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
-The input only controls the pnpm download. Registry environment variables such
-as `pnpm_config_registry` apply to subsequent pnpm commands, including
-`pnpm install`.
+The installer also reads credentials from pnpm's global configuration and
+`auth.ini`. A project `.npmrc` can supply literal credentials, but entries
+with placeholders are ignored. Keep secrets out of the checkout. Use HTTPS
+and include any custom port in the credential scope. The installer restricts
+credentials to the matching origin and path, including redirects.
 
-The mirror must serve npm's package metadata unchanged: the action verifies
-the pnpm download against npm's own signature, so a registry that re-publishes
-pnpm under its own signature, or strips it, is refused. Registries that need a
-token to read pnpm are not supported yet.
+The mirror must serve packages that verify against npm's signatures. If the
+mirror strips signatures, the installer needs access to npm to retrieve them.
+An authentication failure does not trigger a second download from npm.
 
 ### Private registries
 

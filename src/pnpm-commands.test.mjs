@@ -200,7 +200,7 @@ test('default cache paths follow workspace membership while explicit paths take 
   }
 })
 
-test('binary-only setup reads the workspace registry unless explicitly overridden', () => {
+test('binary-only setup defers registry resolution until download', () => {
   const workspaceFile = path.join(root, 'pnpm-workspace.yaml')
   writeFileSync(workspaceFile, 'registry: https://mirror.example.com/npm')
   Object.assign(process.env, {
@@ -209,9 +209,9 @@ test('binary-only setup reads the workspace registry unless explicitly overridde
     INPUT_VERSION: '12.8.1',
   })
   try {
-    assert.equal(getInputs().registry, 'https://mirror.example.com/npm/')
+    assert.equal(getInputs().registry, '')
     writeFileSync(workspaceFile, 'packages: [')
-    assert.equal(getInputs().registry, 'https://registry.npmjs.org/')
+    assert.equal(getInputs().registry, '')
     process.env.INPUT_REGISTRY = 'https://override.example.com/'
     assert.equal(getInputs().registry, 'https://override.example.com/')
     assert.equal(getInputs().cacheDependencyPath, undefined)

@@ -27,7 +27,7 @@ async function main () {
 
 async function runMain () {
   const inputs = getInputs()
-  saveState('inputs', inputs)
+  saveState('inputs', { ...inputs, registry: undefined })
   saveState('is_post', 'true')
 
   const result = await installPnpm(inputs)

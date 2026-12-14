@@ -1,0 +1,254 @@
+diff --git a/lib/index.d.ts b/lib/index.d.ts
+index 86f4b3b04a4152e0096ad075887971dd1b1ca5df..08ef4d5889640406aa5e3f3ac16c6eee182dfa45 100644
+--- a/lib/index.d.ts
++++ b/lib/index.d.ts
+@@ -1,6 +1,8 @@
+ export { type CorepackDownloadOptions, corepackDownloadOptions } from './corepack.js';
+ export { type DownloadExecutableOptions, downloadPnpmExecutable } from './downloadExecutable.js';
+ export { downloadPnpm, runCli } from './install.js';
++export type { PnpmRegistryConfig } from './pnpmConfig.js';
+ export { type ProjectPin, readProjectPin } from './projectPin.js';
+ export type { RequestHeaders } from './registry.js';
++export { resolveRegistryConfig, type ResolveRegistryConfigOptions } from './registryConfig.js';
+ export type { SigningKey } from './verifySignature.js';
+diff --git a/lib/index.js b/lib/index.js
+index aec4bcd553dd47c6a145064915ab38c6a2be29e5..373abfc5c5e6b69f0ee0a5dd621b2e1022d20a76 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -2,3 +2,4 @@ export { corepackDownloadOptions } from './corepack.js';
+ export { downloadPnpmExecutable } from './downloadExecutable.js';
+ export { downloadPnpm, runCli } from './install.js';
+ export { readProjectPin } from './projectPin.js';
++export { resolveRegistryConfig } from './registryConfig.js';
+diff --git a/lib/pnpmConfig.d.ts b/lib/pnpmConfig.d.ts
+index 1c352718ceb11c55dd9fa171fce7a7766edb03ce..a9270e341e9cdd2efc9a9bd67499ed294fe7599b 100644
+--- a/lib/pnpmConfig.d.ts
++++ b/lib/pnpmConfig.d.ts
+@@ -41,6 +41,8 @@ export interface PnpmRegistryConfig {
+  * @throws if the global `config.yaml` cannot be read or parsed, as pnpm does.
+  */
+ export declare function pnpmRegistryConfig(opts: PnpmRegistryConfigOptions): PnpmRegistryConfig;
++/** Only runner-controlled files may add trusted CAs or expand environment variables. */
++export declare function projectRegistryAccess(registry: string, opts: PnpmRegistryConfigOptions, dir?: string): PnpmRegistryConfig;
+ export interface PnpmProxyConfigOptions {
+     env?: NodeJS.ProcessEnv;
+     homeDir?: string;
+diff --git a/lib/pnpmConfig.js b/lib/pnpmConfig.js
+index 4992e865b4a7e7774b8a27acbcde393bac97caf9..e5ef6103e4cfe75bc0c24cb7224786234719fd80 100644
+--- a/lib/pnpmConfig.js
++++ b/lib/pnpmConfig.js
+@@ -2,7 +2,7 @@ import fs from 'node:fs';
+ import os from 'node:os';
+ import path from 'node:path';
+ import { certificateAuthorities } from './npmConfig.js';
+-import { findUp } from './projectPin.js';
++import { findWorkspaceDir } from './projectPin.js';
+ import { DEFAULT_REGISTRY, isUrlSecureForCredentials, normalizeRegistry } from './registry.js';
+ import { parseYamlDocument } from './yaml.js';
+ /**
+@@ -25,16 +25,32 @@ import { parseYamlDocument } from './yaml.js';
+  * @throws if the global `config.yaml` cannot be read or parsed, as pnpm does.
+  */
+ export function pnpmRegistryConfig(opts) {
++    const { npmrcs, jsonAuth, sources } = registrySources(opts);
++    const registry = pnpmRegistry(mergedSettings(npmrcs), jsonAuth.routes, opts.env ?? process.env);
++    return registryAccess(registry, sources);
++}
++function registrySources(opts) {
+     const env = opts.env ?? process.env;
+     const configDir = pnpmConfigDir(opts, env);
+     const npmrcs = readNpmrcs(opts, env, configDir);
+     const jsonAuth = readJsonAuth(readGlobalConfig(configDir)._auth, env);
+     const sources = [{ dir: configDir, entries: jsonAuth.entries }, ...npmrcs];
+-    const registry = pnpmRegistry(mergedSettings(npmrcs), jsonAuth.routes, env);
++    return { npmrcs, jsonAuth, sources };
++}
++/** Only runner-controlled files may add trusted CAs or expand environment variables. */
++export function projectRegistryAccess(registry, opts, dir) {
++    const { sources } = registrySources({ ...opts, readProjectNpmrc: false });
++    const settings = [...sources];
++    if (opts.readProjectNpmrc && dir != null) {
++        settings.splice(1, 0, readNpmrc(path.join(dir, '.npmrc'), projectEntry));
++    }
++    return registryAccess(registry, sources, settings, false);
++}
++function registryAccess(registry, sources, settings = sources, allowPortFallback = true) {
+     const ca = certificateAuthorities(registry, sources);
+     return {
+         registry,
+-        ...npmrcAuth(mergedSettings(sources), registry),
++        ...npmrcAuth(mergedSettings(settings), registry, allowPortFallback),
+         ...(ca.length === 0 ? {} : { ca }),
+     };
+ }
+@@ -274,7 +290,7 @@ function projectEntry(key, value, file) {
+ }
+ function projectDir(cwd) {
+     const start = path.resolve(cwd);
+-    return findUp(start, undefined, (dir) => fs.existsSync(path.join(dir, 'pnpm-workspace.yaml'))) ?? start;
++    return findWorkspaceDir(start) ?? start;
+ }
+ function readNpmrc(file, parseEntry) {
+     const source = { dir: path.dirname(file), entries: [] };
+@@ -369,11 +385,11 @@ function expandExpression(expression, env) {
+     const fallback = expression.slice(dash + 1);
+     return (fallbackOnEmpty ? variable || undefined : variable) ?? fallback;
+ }
+-function npmrcAuth(settings, registry) {
++function npmrcAuth(settings, registry, allowPortFallback) {
+     const url = new URL(registry);
+     if (!isUrlSecureForCredentials(url))
+         return {};
+-    const prefixes = registryPrefixes(url);
++    const prefixes = registryPrefixes(url, allowPortFallback);
+     for (const scope of [':@pnpm', '']) {
+         for (const { prefix, pathname } of prefixes) {
+             const authorization = npmrcAuthorization(settings, `${prefix}${scope}`);
+@@ -384,9 +400,9 @@ function npmrcAuth(settings, registry) {
+     return {};
+ }
+ /** Each `//host[:port]/path/` prefix of `url`, longest first, then the same without the port. */
+-function registryPrefixes(url) {
++function registryPrefixes(url, allowPortFallback) {
+     const prefixes = [];
+-    for (const host of new Set([url.host, url.hostname])) {
++    for (const host of allowPortFallback ? new Set([url.host, url.hostname]) : [url.host]) {
+         let pathname = url.pathname;
+         while (true) {
+             prefixes.push({ prefix: `//${host}${pathname}`, pathname });
+diff --git a/lib/projectPin.d.ts b/lib/projectPin.d.ts
+index 1b49813f97eed332c6c7bc2994faed3a6ead166a..4dc3ef2931423f3b6af71ac98ad2077534aa2d3c 100644
+--- a/lib/projectPin.d.ts
++++ b/lib/projectPin.d.ts
+@@ -36,4 +36,10 @@ export interface ProjectPin {
+ export declare function readProjectPin(dir: string, opts?: {
+     root?: string;
+ }): ProjectPin | undefined;
+-export declare function findUp(start: string, root: string | undefined, matches: (dir: string) => boolean): string | undefined;
++/**
++ * The top-level settings of `pnpm-workspace.yaml`. Settings that its
++ * `include` delegates to other files are not read, as pnpm does not read them
++ * before it switches.
++ */
++export declare function readWorkspaceManifest(workspaceDir: string): Record<string, unknown>;
++export declare function findWorkspaceDir(start: string, root?: string): string | undefined;
+diff --git a/lib/projectPin.js b/lib/projectPin.js
+index 937a8092c827b29fa6812b5ee5aa603bbd1a3034..bce5bf8dbc9a3ac0bd96f1b64cb90f216b5c77ed 100644
+--- a/lib/projectPin.js
++++ b/lib/projectPin.js
+@@ -33,7 +33,7 @@ const MANIFEST_NAMES = ['package.json', 'package.json5', 'package.yaml'];
+ export function readProjectPin(dir, opts = {}) {
+     const start = path.resolve(dir);
+     const root = opts.root == null ? undefined : path.resolve(opts.root);
+-    const workspaceDir = findUp(start, root, (candidate) => fs.existsSync(path.join(candidate, 'pnpm-workspace.yaml')));
++    const workspaceDir = findWorkspaceDir(start, root);
+     const projectDir = findUp(start, root, (candidate) => MANIFEST_NAMES.some((name) => fs.existsSync(path.join(candidate, name))));
+     const sources = pinSources(workspaceDir, projectDir);
+     const primary = pinOf(readManifest(sources.primary.manifestDir));
+@@ -59,7 +59,7 @@ function pinSources(workspaceDir, projectDir) {
+  * `include` delegates to other files are not read, as pnpm does not read them
+  * before it switches.
+  */
+-function readWorkspaceManifest(workspaceDir) {
++export function readWorkspaceManifest(workspaceDir) {
+     const file = path.join(workspaceDir, 'pnpm-workspace.yaml');
+     const value = parseYaml(file, fs.readFileSync(file, 'utf8'));
+     return isRecord(value) ? value : {};
+@@ -189,7 +189,10 @@ function extractEnvDocument(content) {
+ function valueAt(value, keys) {
+     return keys.reduce((current, key) => isRecord(current) ? current[key] : undefined, value);
+ }
+-export function findUp(start, root, matches) {
++export function findWorkspaceDir(start, root) {
++    return findUp(start, root, (dir) => fs.existsSync(path.join(dir, 'pnpm-workspace.yaml')));
++}
++function findUp(start, root, matches) {
+     for (let dir = start;; dir = path.dirname(dir)) {
+         if (matches(dir))
+             return dir;
+diff --git a/lib/registryConfig.d.ts b/lib/registryConfig.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4fd4dfa1450298877f7def285e5fe4c9fc80f06
+--- /dev/null
++++ b/lib/registryConfig.d.ts
+@@ -0,0 +1,17 @@
++import { type PnpmRegistryConfig, type PnpmRegistryConfigOptions } from './pnpmConfig.js';
++export interface ResolveRegistryConfigOptions extends Omit<PnpmRegistryConfigOptions, 'readProjectNpmrc'> {
++    /** Override the workspace registry. */
++    registry?: string;
++    /** Stop at this directory when searching for the workspace. */
++    root?: string;
++    /** Allow literal credentials from the project .npmrc. Off by default. */
++    readProjectNpmrc?: boolean;
++    onWarning?: (message: string) => void;
++    onWorkspaceRegistry?: (file: string) => void;
++}
++/**
++ * Resolve the registry and access settings for a signature-verified download.
++ * Only an override or the nearest workspace can select a mirror. Environment
++ * variables and .npmrc settings can supply credentials but cannot reroute it.
++ */
++export declare function resolveRegistryConfig(opts?: ResolveRegistryConfigOptions): PnpmRegistryConfig;
+diff --git a/lib/registryConfig.js b/lib/registryConfig.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..6dbf596fb8a553261e9baffc5329924c4e8f5d44
+--- /dev/null
++++ b/lib/registryConfig.js
+@@ -0,0 +1,57 @@
++import path from 'node:path';
++import { projectRegistryAccess } from './pnpmConfig.js';
++import { findWorkspaceDir, readWorkspaceManifest } from './projectPin.js';
++import { DEFAULT_REGISTRY, normalizeRegistry } from './registry.js';
++/**
++ * Resolve the registry and access settings for a signature-verified download.
++ * Only an override or the nearest workspace can select a mirror. Environment
++ * variables and .npmrc settings can supply credentials but cannot reroute it.
++ */
++export function resolveRegistryConfig(opts = {}) {
++    const cwd = path.resolve(opts.cwd ?? process.cwd());
++    const root = opts.root == null ? undefined : path.resolve(opts.root);
++    const relative = root == null ? '' : path.relative(root, cwd);
++    const outside = relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
++    const workspace = outside ? undefined : findWorkspaceDir(cwd, root);
++    const registry = opts.registry?.trim() || workspaceRegistry(workspace, opts) || DEFAULT_REGISTRY;
++    const url = registryUrl(registry);
++    if (url.protocol === 'http:')
++        opts.onWarning?.('The registry uses HTTP. The pnpm version it resolves can be changed in transit.');
++    return projectRegistryAccess(normalizeRegistry(url.href), { ...opts, readProjectNpmrc: opts.readProjectNpmrc === true }, outside ? undefined : workspace ?? cwd);
++}
++function workspaceRegistry(dir, opts) {
++    if (dir == null)
++        return undefined;
++    const file = path.join(dir, 'pnpm-workspace.yaml');
++    let registry;
++    try {
++        registry = readWorkspaceManifest(dir).registry;
++    }
++    catch {
++        // Parser diagnostics can quote credentials from the file.
++        opts.onWarning?.(`Could not read or parse ${file}. Using ${DEFAULT_REGISTRY} to download pnpm.`);
++        return undefined;
++    }
++    if (registry == null)
++        return undefined;
++    if (typeof registry !== 'string' || registry.includes('${')) {
++        opts.onWarning?.(`Expected a literal registry URL in ${file}. Using ${DEFAULT_REGISTRY} to download pnpm.`);
++        return undefined;
++    }
++    if (!registry.trim())
++        return undefined;
++    opts.onWorkspaceRegistry?.(file);
++    return registry.trim();
++}
++function registryUrl(value) {
++    if (!URL.canParse(value))
++        throw new Error('Invalid registry URL. Expected an absolute http(s) URL.');
++    const url = new URL(value);
++    if (url.protocol !== 'https:' && url.protocol !== 'http:')
++        throw new Error('Only http and https registries are supported.');
++    if (url.username || url.password)
++        throw new Error('The registry URL must not contain credentials.');
++    if (value.includes('?') || value.includes('#'))
++        throw new Error('The registry URL must not contain a query string or fragment.');
++    return url;
++}

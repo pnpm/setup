@@ -23,11 +23,10 @@ inputs:
       `https://registry.npmjs.org/`; registry environment variables such as
       `pnpm_config_registry` do not change it.
 
-      The mirror has to proxy the npm registry rather than re-publish pnpm:
-      the download is verified against npm's own signature, which it must
-      pass through unchanged. This only affects how pnpm itself is fetched —
-      configure pnpm's own `registry` setting, e.g. `pnpm_config_registry`,
-      for `pnpm install`.
+      The installer reads matching credentials from pnpm configuration
+      and .npmrc. Keep token placeholders in the runner's user .npmrc.
+      The download must verify against npm's signature. This input only
+      controls where pnpm itself is fetched.
     required: false
   dest:
     description: |

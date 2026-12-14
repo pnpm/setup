@@ -19,9 +19,9 @@ const { outputFiles } = await build({
     name: 'download-fixtures',
     setup (build) {
       build.onResolve({ filter: /^(get-pnpm|\.\/musl\.js|\.\/version\.js|\.\/binary-cache\.js|@actions\/core)$/ }, args =>
-        args.path === '@actions/core' && !args.importer.endsWith('download.ts') ? undefined : { path: args.path, namespace: 'fixture' })
+        args.path === '@actions/core' && !args.importer.endsWith('download.ts') && !args.importer.endsWith('registry.ts') ? undefined : { path: args.path, namespace: 'fixture' })
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents:
-        args.path === '@actions/core' ? 'export const info = () => {}; export const warning = message => globalThis.warnings.push(message)' :
+        args.path === '@actions/core' ? 'export const setSecret = value => globalThis.masked.push(value); export const info = () => {}; export const warning = message => globalThis.warnings.push(message)' :
           args.path === './musl.js' ? 'export const isMusl = () => globalThis.musl === true' :
             args.path === './version.js' ? `
           import { readFileSync } from 'node:fs'
@@ -49,7 +49,12 @@ const { outputFiles } = await build({
         ` : `
           import { mkdirSync, writeFileSync } from 'node:fs'
           import path from 'node:path'
-          export async function downloadPnpm ({ versionSpec, dest }) {
+          export function resolveRegistryConfig ({ registry, cwd }) {
+            globalThis.lookups.push(cwd)
+            return { registry, headers: { authorization: 'Bearer fixture' }, authPath: '/team/', ca: ['test-ca'] }
+          }
+          export async function downloadPnpm ({ versionSpec, dest, ...config }) {
+            globalThis.config = config
             const version = /^\\d+\\.\\d+\\.\\d+$/.test(versionSpec) ? versionSpec : globalThis.resolvesTo
             globalThis.downloads.push(versionSpec)
             const binPath = path.join(dest, process.platform === 'win32' ? 'pnpm.exe' : 'pnpm')
@@ -84,6 +89,8 @@ beforeEach(() => {
   mkdirSync(path.join(root, 'temp'))
   process.env.RUNNER_TOOL_CACHE = toolCache
   process.env.RUNNER_TEMP = path.join(root, 'temp')
+  globalThis.lookups = []
+  globalThis.masked = []
   globalThis.downloads = []
   globalThis.warnings = []
   globalThis.restores = []
@@ -99,6 +106,9 @@ afterEach(() => {
     if (value === undefined) delete process.env[name]
     else process.env[name] = value
   }
+  delete globalThis.config
+  delete globalThis.lookups
+  delete globalThis.masked
   delete globalThis.downloads
   delete globalThis.warnings
   delete globalThis.restores
@@ -304,6 +314,8 @@ test('an exact version in the Actions cache is restored into the tool cache with
   // A fresh runner: an empty tool cache and dest.
   rmSync(toolCache, { recursive: true })
   rmSync(dest, { recursive: true })
+  globalThis.lookups = []
+  globalThis.masked = []
   globalThis.downloads = []
   globalThis.saves = []
 
@@ -367,4 +379,15 @@ test('without RUNNER_TOOL_CACHE, pnpm is downloaded into dest', async () => {
 test('an exact version older than v11 is rejected before downloading', async () => {
   await assert.rejects(installPnpm('10.0.0', registry, dest), /only installs pnpm v11 or newer/)
   assert.deepEqual(globalThis.downloads, [])
+})
+
+test('passes scoped credentials to the verified download only on a cache miss', async () => {
+  const mirror = 'https://mirror.test/team/npm/'
+  await installPnpm('12.8.1', mirror, dest, { workingDirectory: 'packages/app' })
+  assert.deepEqual(globalThis.config, {
+    registry: mirror, headers: { authorization: 'Bearer fixture' }, authPath: '/team/', ca: ['test-ca'],
+  })
+  assert.deepEqual(globalThis.masked, ['Bearer fixture', 'fixture'])
+  await installPnpm('12.8.1', mirror, path.join(root, 'other'))
+  assert.deepEqual(globalThis.lookups, [path.resolve(process.env.GITHUB_WORKSPACE || process.cwd(), 'packages/app')])
 })

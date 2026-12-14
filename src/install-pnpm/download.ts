@@ -10,6 +10,7 @@ import semver from 'semver'
 
 import { binaryCacheDir, binaryCacheKey, restoreBinary, saveBinary } from './binary-cache.js'
 import { isMusl } from './musl.js'
+import { downloadConfig } from './registry.js'
 import { readVersion } from './version.js'
 
 // The action installs pnpm's self-contained executable and uses `pnpm runtime`
@@ -23,6 +24,7 @@ export interface InstallOptions {
    * in the GitHub Actions cache, where jobs on other runners can restore it.
    */
   cacheExecutable?: boolean
+  workingDirectory?: string
 }
 
 export interface InstalledPnpm {
@@ -47,9 +49,6 @@ export interface InstalledPnpm {
  *
  * When `RUNNER_TOOL_CACHE` is not set (it is outside the runner, e.g. in
  * `run.sh`), pnpm is downloaded into `dest` instead.
- *
- * `registry` must end in a slash (see `resolveRegistry`). A mirror has to pass
- * npm's metadata through unchanged: the signature check needs `dist.signatures`.
  */
 export async function installPnpm (spec: string, registry: string, dest: string, options: InstallOptions = {}): Promise<InstalledPnpm> {
   // An exact version can be rejected before anything is downloaded; anything
@@ -58,8 +57,7 @@ export async function installPnpm (spec: string, registry: string, dest: string,
   if (exact) assertSupported(spec, exact)
 
   if (!process.env.RUNNER_TOOL_CACHE) {
-    info(`Downloading pnpm ${spec} from ${registry}`)
-    const installed = await downloadPnpm(spec, registry, dest)
+    const installed = await downloadPnpm(spec, registry, dest, options.workingDirectory)
     await linkAliases(installed.binPath)
     return installed
   }
@@ -76,7 +74,7 @@ export async function installPnpm (spec: string, registry: string, dest: string,
   }
   const cacheKey = options.cacheExecutable ? binaryCacheKey(spec, arch) : undefined
   const cacheDir = cacheKey ? binaryCacheDir() : undefined
-  return downloadThroughToolCache(spec, registry, arch, dest, cacheKey && cacheDir ? { key: cacheKey, dir: cacheDir } : undefined)
+  return downloadThroughToolCache(spec, registry, arch, dest, options.workingDirectory, cacheKey && cacheDir ? { key: cacheKey, dir: cacheDir } : undefined)
 }
 
 /**
@@ -98,6 +96,7 @@ async function downloadThroughToolCache (
   registry: string,
   arch: string,
   dest: string,
+  workingDirectory: string | undefined,
   actionsCache?: { key: string, dir: string }
 ): Promise<InstalledPnpm> {
   let staging: string
@@ -114,8 +113,7 @@ async function downloadThroughToolCache (
     if (actionsCache && exact && await restoreFromActionsCache(staging, actionsCache.key, exact)) {
       version = exact
     } else {
-      info(`Downloading pnpm ${spec} from ${registry}`)
-      ;({ version } = await downloadPnpm(spec, registry, staging))
+      version = (await downloadPnpm(spec, registry, staging, workingDirectory)).version
       if (actionsCache) await saveBinary(staging, actionsCache.key)
     }
     const binPath = path.join(dest, executableName('pnpm'))
@@ -270,9 +268,11 @@ function toolCacheArch (): string {
  * places the executable beside the `dist/` tree it loads. It retries requests
  * that fail transiently.
  */
-async function downloadPnpm (spec: string, registry: string, destDir: string): Promise<InstalledPnpm> {
+async function downloadPnpm (spec: string, registry: string, destDir: string, workingDirectory?: string): Promise<InstalledPnpm> {
   await mkdir(destDir, { recursive: true })
-  const { version } = await downloadVerifiedPnpm({ versionSpec: spec, registry, dest: destDir })
+  const config = downloadConfig(registry, workingDirectory)
+  info(`Downloading pnpm ${spec} from ${config.registry}`)
+  const { version } = await downloadVerifiedPnpm({ versionSpec: spec, ...config, dest: destDir })
   assertSupported(spec, version)
   // Up to v11 get-pnpm writes a manifest so that `pnpm setup` installs the
   // wrapper's dependencies. This action never runs setup. It adds this

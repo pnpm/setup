@@ -27,7 +27,7 @@ export async function runSelfInstaller (inputs: Inputs): Promise<SelfInstallerRe
   // `pnpm runtime set -g` when the global bin directory is missing
   // (fixed in alpha.18, but users may pin older versions).
   await mkdir(path.join(dest, 'bin'), { recursive: true })
-  const { version: installedVersion, binPath: pnpmBin } = await installPnpm(versionSpec, registry, dest, { cacheExecutable: inputs.cache })
+  const { version: installedVersion, binPath: pnpmBin } = await installPnpm(versionSpec, registry, dest, { cacheExecutable: inputs.cache, workingDirectory: inputs.workingDirectory })
 
   // Sanity check — catches a binary that can't run on this system (e.g. a
   // glibc build on a musl-only distro) with a clear error.
