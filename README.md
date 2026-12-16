@@ -337,23 +337,25 @@ On runners that cannot reach `registry.npmjs.org`, point the action at a mirror
 that proxies it — Artifactory, Nexus, Verdaccio and the like. The `registry`
 input sets where pnpm itself is downloaded from; `pnpm_config_registry` sets the
 registry for every pnpm command after it, including the action's own
-`pnpm install`. A mirror-only network needs both:
+`pnpm install`. If both downloads use the same mirror, define its URL once
+in the job's `env` and pass it to the `registry` input:
 
 ```yaml
 jobs:
   build:
+    runs-on: ubuntu-latest
     env:
       pnpm_config_registry: https://artifactory.example.com/api/npm/npm-remote/
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/setup@v3
         with:
-          registry: https://artifactory.example.com/api/npm/npm-remote/
+          registry: ${{ env.pnpm_config_registry }}
 ```
 
-Registry environment variables never change where pnpm is downloaded from, so
-a workflow that points `pnpm_config_registry` at a registry needing a token
-keeps downloading pnpm from npm.
+If only your dependencies need the mirror, omit the `registry` input.
+The action then downloads pnpm from npm, even when `pnpm_config_registry`
+or `pnpm-workspace.yaml` specifies another registry.
 
 The mirror must serve npm's package metadata unchanged: the action verifies
 the pnpm download against npm's own signature, so a registry that re-publishes
