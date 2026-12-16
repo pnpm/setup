@@ -23,7 +23,7 @@
     "@pnpm/eslint-config": "^1100.0.4",
     "@typescript/native": "npm:typescript@^7.0.2",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-jest": "^29.17.5",
     "eslint-plugin-regexp": "^3.3.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
