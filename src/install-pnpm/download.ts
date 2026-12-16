@@ -24,7 +24,6 @@ export interface InstallOptions {
    * in the GitHub Actions cache, where jobs on other runners can restore it.
    */
   cacheExecutable?: boolean
-  workingDirectory?: string
 }
 
 export interface InstalledPnpm {
@@ -57,7 +56,7 @@ export async function installPnpm (spec: string, registry: string, dest: string,
   if (exact) assertSupported(spec, exact)
 
   if (!process.env.RUNNER_TOOL_CACHE) {
-    const installed = await downloadPnpm(spec, registry, dest, options.workingDirectory)
+    const installed = await downloadPnpm(spec, registry, dest)
     await linkAliases(installed.binPath)
     return installed
   }
@@ -74,7 +73,7 @@ export async function installPnpm (spec: string, registry: string, dest: string,
   }
   const cacheKey = options.cacheExecutable ? binaryCacheKey(spec, arch) : undefined
   const cacheDir = cacheKey ? binaryCacheDir() : undefined
-  return downloadThroughToolCache(spec, registry, arch, dest, options.workingDirectory, cacheKey && cacheDir ? { key: cacheKey, dir: cacheDir } : undefined)
+  return downloadThroughToolCache(spec, registry, arch, dest, cacheKey && cacheDir ? { key: cacheKey, dir: cacheDir } : undefined)
 }
 
 /**
@@ -96,7 +95,6 @@ async function downloadThroughToolCache (
   registry: string,
   arch: string,
   dest: string,
-  workingDirectory: string | undefined,
   actionsCache?: { key: string, dir: string }
 ): Promise<InstalledPnpm> {
   let staging: string
@@ -113,7 +111,7 @@ async function downloadThroughToolCache (
     if (actionsCache && exact && await restoreFromActionsCache(staging, actionsCache.key, exact)) {
       version = exact
     } else {
-      version = (await downloadPnpm(spec, registry, staging, workingDirectory)).version
+      version = (await downloadPnpm(spec, registry, staging)).version
       if (actionsCache) await saveBinary(staging, actionsCache.key)
     }
     const binPath = path.join(dest, executableName('pnpm'))
@@ -268,9 +266,9 @@ function toolCacheArch (): string {
  * places the executable beside the `dist/` tree it loads. It retries requests
  * that fail transiently.
  */
-async function downloadPnpm (spec: string, registry: string, destDir: string, workingDirectory?: string): Promise<InstalledPnpm> {
+async function downloadPnpm (spec: string, registry: string, destDir: string): Promise<InstalledPnpm> {
   await mkdir(destDir, { recursive: true })
-  const config = downloadConfig(registry, workingDirectory)
+  const config = downloadConfig(registry)
   info(`Downloading pnpm ${spec} from ${config.registry}`)
   const { version } = await downloadVerifiedPnpm({ versionSpec: spec, ...config, dest: destDir })
   assertSupported(spec, version)

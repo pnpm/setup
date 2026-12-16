@@ -16,17 +16,13 @@ inputs:
     required: false
   registry:
     description: |
-      npm registry to resolve and download pnpm from, e.g. a mirror on a
-      network that cannot reach registry.npmjs.org. Defaults to the literal
-      top-level `registry` in the nearest `pnpm-workspace.yaml` from
-      `working-directory` up to the checkout root, then to
-      `https://registry.npmjs.org/`; registry environment variables such as
-      `pnpm_config_registry` do not change it.
+      Registry to resolve and download pnpm from. Overrides the runner's
+      registry settings for this download only. Without an override, get-pnpm
+      uses trusted runner configuration, falling back to https://registry.npmjs.org/.
 
-      The installer reads matching credentials from pnpm configuration
-      and .npmrc. Keep token placeholders in the runner's user .npmrc.
-      The download must verify against npm's signature. This input only
-      controls where pnpm itself is fetched.
+      Set scoped credentials in the runner's user .npmrc or environment.
+      The project's .npmrc and pnpm-workspace.yaml cannot redirect this
+      download or supply credentials. npm signature verification stays enabled.
     required: false
   dest:
     description: |

@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  get-pnpm@0.1.1: eabdf772267c98c41996fb4a38cb7fcd608711345df1a7836d1aed8926af3399
+  get-pnpm@0.1.1: cac0d0016995b9e8bc2f61c6e0f07e7cb367e0028ddb0da4277b76f6c938bb9a
 
 importers:
 
@@ -34,7 +34,7 @@ importers:
         version: 7.8.0
       get-pnpm:
         specifier: ^0.1.1
-        version: 0.1.1(patch_hash=eabdf772267c98c41996fb4a38cb7fcd608711345df1a7836d1aed8926af3399)
+        version: 0.1.1(patch_hash=cac0d0016995b9e8bc2f61c6e0f07e7cb367e0028ddb0da4277b76f6c938bb9a)
       semver:
         specifier: ^7.8.6
         version: 7.8.6
@@ -2114,7 +2114,7 @@ snapshots:
 
   flatted@3.6.1: {}
 
-  get-pnpm@0.1.1(patch_hash=eabdf772267c98c41996fb4a38cb7fcd608711345df1a7836d1aed8926af3399):
+  get-pnpm@0.1.1(patch_hash=cac0d0016995b9e8bc2f61c6e0f07e7cb367e0028ddb0da4277b76f6c938bb9a):
     dependencies:
       confbox: 0.3.2
       picomatch: 4.0.7

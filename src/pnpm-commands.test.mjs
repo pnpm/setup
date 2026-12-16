@@ -99,7 +99,6 @@ beforeEach(testContext => {
     'INPUT_PACKAGE-JSON-FILE': '',
     'INPUT_NODE-VERSION-FILE': '',
     INPUT_RUNTIME: '',
-    INPUT_REGISTRY: '',
     PNPM_TEST_RECORD: record,
     PNPM_TEST_EXIT_CODE: '0',
     PNPM_TEST_WORKSPACE_ROOT: '',
@@ -200,20 +199,15 @@ test('default cache paths follow workspace membership while explicit paths take 
   }
 })
 
-test('binary-only setup defers registry resolution until download', () => {
+test('cache-disabled binary setup does not parse workspace configuration', () => {
   const workspaceFile = path.join(root, 'pnpm-workspace.yaml')
-  writeFileSync(workspaceFile, 'registry: https://mirror.example.com/npm')
+  writeFileSync(workspaceFile, 'packages: [')
   Object.assign(process.env, {
     INPUT_CACHE: 'false',
     INPUT_INSTALL: 'false',
     INPUT_VERSION: '12.8.1',
   })
   try {
-    assert.equal(getInputs().registry, '')
-    writeFileSync(workspaceFile, 'packages: [')
-    assert.equal(getInputs().registry, '')
-    process.env.INPUT_REGISTRY = 'https://override.example.com/'
-    assert.equal(getInputs().registry, 'https://override.example.com/')
     assert.equal(getInputs().cacheDependencyPath, undefined)
     assert.equal(resolveCacheDependencyPath(getInputs(), pnpmBin), path.join('project', 'pnpm-lock.yaml'))
   } finally {

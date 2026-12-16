@@ -22,7 +22,7 @@ Only one version of each runtime can be installed globally. If a runtime name is
 | Name | Description |
 |------|-------------|
 | `version` | Version of pnpm to install: an exact version, a semver range (`^12.0.0`), or a dist-tag (`next-12`). Must resolve to v11 or newer. Optional when `packageManager` or `devEngines.packageManager` is set in `package.json`. |
-| `registry` | npm registry to resolve and download pnpm from, e.g. a mirror. Defaults to `registry` in `pnpm-workspace.yaml`, then `https://registry.npmjs.org/`. See [Registry mirrors](#registry-mirrors). |
+| `registry` | npm registry to resolve and download pnpm from, e.g. a mirror. Overrides the runner’s registry settings for this download. See [Registry mirrors](#registry-mirrors). |
 | `dest` | Where to store pnpm files. Also used as `PNPM_HOME`. Defaults to `~/setup-pnpm`. |
 | `runtime` | Runtime spec, in `<name>` or `<name>@<version>` form (e.g. `node@22`, `node@lts`, `bun@latest`, `deno@2`). Supported names: `node`, `bun`, `deno`. When the version is omitted, falls back to `devEngines.runtime`, then to `lts` (for `node`) / `latest`. Node.js also supports version files with the precedence described below. If the input itself is omitted, installs every entry in `devEngines.runtime` and adds Node.js when a version file supplies it. |
 | `node-version-file` | Optional Node.js version file path, relative to `working-directory`. By default, checks `.node-version`, `.nvmrc`, then `.tool-versions` when the manifest does not declare Node.js. Set to `false` to disable file detection. An explicit path overrides the manifest; an explicit version in `runtime` overrides both. |
@@ -333,23 +333,28 @@ still saves it.
 
 ### Registry mirrors
 
-Set the top-level `registry` in `pnpm-workspace.yaml` once to use a mirror for
-both the pnpm download and `pnpm install`:
+Set `PNPM_CONFIG_REGISTRY` on the job to use a mirror for both the pnpm
+download and subsequent commands such as `pnpm install`.
 
 ```yaml
-registry: https://artifactory.example.com/api/npm/npm-remote/
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PNPM_CONFIG_REGISTRY: https://artifactory.example.com/api/npm/npm-remote/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
 ```
 
-The action looks for the nearest `pnpm-workspace.yaml` from `working-directory`
-up to the checkout root. If the file or setting is missing, it downloads pnpm
-from `https://registry.npmjs.org/`. If the file cannot be read or parsed, or
-the registry uses a placeholder such as `${NPM_REGISTRY}`, the action warns
-and uses the same default. It never expands variables in the download URL.
+The action's `registry` input takes precedence for the pnpm download only.
+Set it to `https://registry.npmjs.org/` to keep downloading pnpm from npm
+when the runner uses a private registry for dependencies.
 
-The `registry` input overrides the workspace for the pnpm download only.
-Set it to `https://registry.npmjs.org/` to download pnpm from npm while
-installing dependencies through a mirror. Registry environment variables
-such as `pnpm_config_registry` apply to subsequent pnpm commands.
+Without an override, `get-pnpm` checks the runner's `@pnpm:registry` setting,
+then `PNPM_CONFIG_REGISTRY` or `NPM_CONFIG_REGISTRY`, then the runner's
+default registry, falling back to npm. The checkout's `.npmrc` and
+`pnpm-workspace.yaml` cannot select the download registry or supply credentials.
 
 ### Authenticated mirrors
 
@@ -370,11 +375,10 @@ Pass the token to the setup step as a secret:
     NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
-The installer also reads credentials from pnpm's global configuration and
-`auth.ini`. A project `.npmrc` can supply literal credentials, but entries
-with placeholders are ignored. Keep secrets out of the checkout. Use HTTPS
-and include any custom port in the credential scope. The installer restricts
-credentials to the matching origin and path, including redirects.
+The installer also reads credentials from pnpm's global configuration,
+`auth.ini` and URL-scoped `pnpm_config_` or `npm_config_` variables.
+Use HTTPS and scope tokens to the mirror's path. The installer sends
+credentials only to the matching origin and path, including on redirects.
 
 The mirror must serve packages that verify against npm's signatures. If the
 mirror strips signatures, the installer needs access to npm to retrieve them.

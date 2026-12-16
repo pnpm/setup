@@ -49,8 +49,8 @@ const { outputFiles } = await build({
         ` : `
           import { mkdirSync, writeFileSync } from 'node:fs'
           import path from 'node:path'
-          export function resolveRegistryConfig ({ registry, cwd }) {
-            globalThis.lookups.push(cwd)
+          export function resolveRegistryConfig ({ registry }) {
+            globalThis.lookups.push(registry)
             return { registry, headers: { authorization: 'Bearer fixture' }, authPath: '/team/', ca: ['test-ca'] }
           }
           export async function downloadPnpm ({ versionSpec, dest, ...config }) {
@@ -320,6 +320,8 @@ test('an exact version in the Actions cache is restored into the tool cache with
   globalThis.saves = []
 
   const installed = await installPnpm('12.8.1', registry, dest, cacheExecutable)
+  assert.deepEqual(globalThis.lookups, [])
+  assert.deepEqual(globalThis.masked, [])
 
   assert.deepEqual(globalThis.downloads, [])
   assert.deepEqual(globalThis.saves, [])
@@ -383,11 +385,11 @@ test('an exact version older than v11 is rejected before downloading', async () 
 
 test('passes scoped credentials to the verified download only on a cache miss', async () => {
   const mirror = 'https://mirror.test/team/npm/'
-  await installPnpm('12.8.1', mirror, dest, { workingDirectory: 'packages/app' })
+  await installPnpm('12.8.1', mirror, dest)
   assert.deepEqual(globalThis.config, {
     registry: mirror, headers: { authorization: 'Bearer fixture' }, authPath: '/team/', ca: ['test-ca'],
   })
   assert.deepEqual(globalThis.masked, ['Bearer fixture', 'fixture'])
   await installPnpm('12.8.1', mirror, path.join(root, 'other'))
-  assert.deepEqual(globalThis.lookups, [path.resolve(process.env.GITHUB_WORKSPACE || process.cwd(), 'packages/app')])
+  assert.deepEqual(globalThis.lookups, [mirror])
 })
