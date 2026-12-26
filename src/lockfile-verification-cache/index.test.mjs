@@ -93,6 +93,31 @@ test('a log the main step rejected is not saved by the post step', async testCon
   assert.equal(fixture.saves, 0)
 })
 
+test('the warning about extra records names the lockfile of each added record', async testContext => {
+  const { fixture, log } = setup(testContext, () => 1)
+  await runMainStep(log, [
+    JSON.stringify({ lockfile: { path: '/work/app/pnpm-lock.yaml' } }),
+    JSON.stringify({ lockfile: { path: '/state/global-shim-runtimes/hash/pnpm-lock.yaml' } }),
+  ])
+  assert.deepEqual(fixture.warnings, [[
+    'The lockfile verification log gained 2 records during the install, expected at most 1; not caching it:',
+    '  /work/app/pnpm-lock.yaml',
+    '  /state/global-shim-runtimes/hash/pnpm-lock.yaml',
+  ].join('\n')])
+})
+
+test('an added record without a lockfile path is still listed in the warning', async testContext => {
+  const { fixture, log } = setup(testContext, () => 1)
+  await runMainStep(log, ['not json', 'null', '{"lockfile":{}}'])
+  assert.deepEqual(fixture.warnings, [[
+    'The lockfile verification log gained 3 records during the install, expected at most 1; not caching it:',
+    '  (a record without a lockfile path)',
+    '  (a record without a lockfile path)',
+    '  (a record without a lockfile path)',
+  ].join('\n')])
+  assert.equal(fixture.saves, 0)
+})
+
 test('the post step saves the log when the job installs in a step of its own', async testContext => {
   const { fixture, log } = setup(testContext, () => 1)
   const main = loadStep()

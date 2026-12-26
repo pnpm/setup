@@ -150,15 +150,27 @@ function onlyGrewAsExpected (cacheFilePath: string, expectedNewRecords: number):
     return false
   }
 
-  const added = after.length - before.count
-  if (added > expectedNewRecords) {
-    warning(
-      `The lockfile verification log gained ${added} records during the install, expected at most ${expectedNewRecords}; not caching it.`
-    )
+  const added = after.slice(before.count)
+  if (added.length > expectedNewRecords) {
+    warning([
+      `The lockfile verification log gained ${added.length} records during the install, expected at most ${expectedNewRecords}; not caching it:`,
+      ...added.map(record => `  ${describeRecord(record)}`),
+    ].join('\n'))
     return false
   }
 
   return true
+}
+
+/** The lockfile a record is about, or a placeholder when the record does not name one. */
+function describeRecord (record: string): string {
+  try {
+    const lockfilePath: unknown = JSON.parse(record)?.lockfile?.path
+    if (typeof lockfilePath === 'string') return lockfilePath
+  } catch {
+    // Anything that ran during the install could have written this line.
+  }
+  return '(a record without a lockfile path)'
 }
 
 function readSnapshotState (): LogSnapshot | undefined {
