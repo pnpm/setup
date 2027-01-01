@@ -162,7 +162,6 @@ function onlyGrewAsExpected (cacheFilePath: string, expectedNewRecords: number):
   return true
 }
 
-/** The lockfile a record is about, or a placeholder when the record does not name one. */
 function describeRecord (record: string): string {
   try {
     const lockfilePath: unknown = JSON.parse(record)?.lockfile?.path
